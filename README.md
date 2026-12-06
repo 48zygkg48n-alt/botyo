@@ -1,6 +1,6 @@
-# CAYO Telegram Bot
+# PayAnonymous Telegram Bot
 
-A Telegram bot that creates CAYO payment orders and forwards each order's webhook updates to the chat that created it. Each user sets their own Solana payout address, so payouts go to whoever created the order.
+A Telegram bot (PayAnonymous) that creates CAYO payment orders and forwards each order's webhook updates to the chat that created it. Each user sets their own Solana payout address, so payouts go to whoever created the order.
 
 ## Setup
 
@@ -56,3 +56,7 @@ sudo journalctl -u cayo-bot -f
 - Unpaid orders are removed after 72 hours by the built-in cleanup.
 - The CAYO API allows 30 orders per hour per IP. Ask @cayoadm on Telegram for more.
 - Test with `test@cayo.pw` at card checkout. It fires a test event without charging a card.
+
+## Branding
+
+Powered by @cayohq / cayo.pw. The bot name shown to users is PayAnonymous; update it in @BotFather with `/setname` and `/setdescription`.

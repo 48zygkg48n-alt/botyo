@@ -30,7 +30,7 @@ const bot = new Bot(BOT_TOKEN);
 bot.command('start', ctx =>
   ctx.reply(
     [
-      'Welcome to the CAYO payment bot.',
+      'Welcome to PayAnonymous.',
       '',
       'Take card payments in USD or EUR and receive the money in Solana (SOL).',
       '',
@@ -52,6 +52,8 @@ bot.command('start', ctx =>
       '',
       'Every order has its own link and ID, so you can run several at once.',
       'Unpaid orders expire after 72 hours.',
+      '',
+      'Powered by @cayohq · cayo.pw',
     ].join('\n')
   )
 );
@@ -135,7 +137,7 @@ bot.command('pay', async ctx => {
   save();
 
   await ctx.reply(
-    `Order ${data.id}\n\nPay here: ${data.link}\nTrack here: ${data.tracking}\n\nYou'll get updates in this chat.`
+    `Order ${data.id}\n\nPay here: ${data.link}\nTrack here: ${data.tracking}\n\nYou'll get updates in this chat.\n\nPowered by @cayohq · cayo.pw`
   );
 });
 
