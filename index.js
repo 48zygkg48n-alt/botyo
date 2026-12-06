@@ -317,4 +317,6 @@ function cleanup() {
 setInterval(cleanup, HOUR);
 cleanup();
 
+bot.catch(err => console.error("Bot error (still running):", err.message));
+
 bot.start();
