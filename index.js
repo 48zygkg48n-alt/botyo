@@ -76,19 +76,19 @@ bot.command('menu', showMenu);
 // ---------- Buttons ----------
 
 bot.callbackQuery('menu', async ctx => {
-  await ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery().catch(() => {});
   pending.delete(ctx.chat.id);
   await showMenu(ctx);
 });
 
 bot.callbackQuery('cancel', async ctx => {
-  await ctx.answerCallbackQuery('Cancelled');
+  await ctx.answerCallbackQuery('Cancelled').catch(() => {});
   pending.delete(ctx.chat.id);
   await showMenu(ctx);
 });
 
 bot.callbackQuery('settings', async ctx => {
-  await ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery().catch(() => {});
   pending.delete(ctx.chat.id);
   const current = db.wallets[ctx.chat.id];
   await screen(
@@ -102,13 +102,13 @@ bot.callbackQuery('settings', async ctx => {
 });
 
 bot.callbackQuery('wallet', async ctx => {
-  await ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery().catch(() => {});
   pending.set(ctx.chat.id, { step: 'wallet', next: 'menu' });
   await screen(ctx, '💼 Send your new Solana wallet address:', cancelKb());
 });
 
 bot.callbackQuery('link', async ctx => {
-  await ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery().catch(() => {});
   if (!db.wallets[ctx.chat.id]) {
     pending.set(ctx.chat.id, { step: 'wallet', next: 'link' });
     return screen(ctx, '💼 Send your Solana wallet address first. Payouts go there:', cancelKb());
@@ -117,7 +117,7 @@ bot.callbackQuery('link', async ctx => {
 });
 
 bot.callbackQuery(/^cur:(USD|EUR)$/, async ctx => {
-  await ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery().catch(() => {});
   const currency = ctx.match[1];
   pending.set(ctx.chat.id, { step: 'amount', currency });
   await screen(ctx, `💰 Type the amount in ${currency} (5 to 10000):`, cancelKb());
