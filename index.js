@@ -38,7 +38,8 @@ const bot = new Bot(BOT_TOKEN);
 const INTRO = [
   '👋 Welcome to PayAnonymous',
   '',
-  '💳 Take card payments in USD or EUR',
+  '💳 Accept card and crypto payments in USD or EUR',
+  '🔒 Minimal KYC',
   '🪙 Get paid in Solana (SOL)',
   '🔗 Share a link, your customer pays, you get notified here',
   '',
