@@ -17,7 +17,6 @@ const DB = './orders.json';
 const HOUR = 60 * 60 * 1000;
 const EXPIRY = 72 * HOUR; // CAYO orders expire after 72 hours
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/; // base58
-const AMOUNT_PRESETS = [10, 25, 50, 100];
 
 const load = () => {
   if (!fs.existsSync(DB)) return { orders: {}, seen: [], wallets: {} };
@@ -28,7 +27,8 @@ const load = () => {
 let db = load();
 const save = () => fs.writeFileSync(DB, JSON.stringify(db, null, 2), { mode: 0o600 });
 
-// In-memory conversation state: chatId -> { step: 'wallet' | 'amount', currency? }
+// In-memory conversation state, lost on restart (fine for this flow)
+// chatId -> { step: 'wallet', next: 'menu' | 'link' } or { step: 'amount', currency }
 const pending = new Map();
 
 const bot = new Bot(BOT_TOKEN);
@@ -42,18 +42,14 @@ const INTRO = [
   '🪙 Get paid in Solana (SOL)',
   '🔗 Share a link, your customer pays, you get notified here',
   '',
-  'First, set your payout wallet. Then generate a payment link.',
-  '',
   'Powered by @cayohq · cayo.pw',
 ].join('\n');
 
 const mainMenu = () =>
   new InlineKeyboard()
-    .text('💼 Set / change wallet', 'wallet')
+    .text('🔗 Generate payment link', 'link')
     .row()
-    .text('🔗 Generate payment link', 'link');
-
-const backToMenu = () => new InlineKeyboard().text('🏠 Menu', 'menu');
+    .text('⚙️ Settings', 'settings');
 
 const cancelKb = () => new InlineKeyboard().text('✖️ Cancel', 'cancel');
 
@@ -76,30 +72,46 @@ bot.callbackQuery('cancel', async ctx => {
   await showMenu(ctx);
 });
 
+bot.callbackQuery('settings', async ctx => {
+  await ctx.answerCallbackQuery();
+  pending.delete(ctx.chat.id);
+  const current = db.wallets[ctx.chat.id];
+  await ctx.reply(
+    ['⚙️ Settings', '', `💼 Payout wallet:\n${current ?? 'not set'}`].join('\n'),
+    {
+      reply_markup: new InlineKeyboard()
+        .text('✏️ Change wallet', 'wallet')
+        .row()
+        .text('🏠 Menu', 'menu'),
+    }
+  );
+});
+
 bot.callbackQuery('wallet', async ctx => {
   await ctx.answerCallbackQuery();
-  const current = db.wallets[ctx.chat.id];
-  pending.set(ctx.chat.id, { step: 'wallet' });
-  await ctx.reply(
-    [
-      '💼 Payout wallet',
-      '',
-      current ? `Current: ${current}` : 'No wallet set yet.',
-      '',
-      'Send your Solana wallet address as a message.',
-    ].join('\n'),
-    { reply_markup: cancelKb() }
-  );
+  pending.set(ctx.chat.id, { step: 'wallet', next: 'menu' });
+  await ctx.reply('💼 Send your new Solana wallet address:', { reply_markup: cancelKb() });
 });
 
 bot.callbackQuery('link', async ctx => {
   await ctx.answerCallbackQuery();
   if (!db.wallets[ctx.chat.id]) {
-    return ctx.reply('⚠️ Set your payout wallet first.', {
-      reply_markup: new InlineKeyboard().text('💼 Set wallet', 'wallet').row().text('🏠 Menu', 'menu'),
+    pending.set(ctx.chat.id, { step: 'wallet', next: 'link' });
+    return ctx.reply('💼 Send your Solana wallet address first. Payouts go there:', {
+      reply_markup: cancelKb(),
     });
   }
-  pending.delete(ctx.chat.id);
+  await askCurrency(ctx);
+});
+
+bot.callbackQuery(/^cur:(USD|EUR)$/, async ctx => {
+  await ctx.answerCallbackQuery();
+  const currency = ctx.match[1];
+  pending.set(ctx.chat.id, { step: 'amount', currency });
+  await ctx.reply(`💰 Type the amount in ${currency} (5 to 10000):`, { reply_markup: cancelKb() });
+});
+
+async function askCurrency(ctx) {
   await ctx.reply('💱 Choose a currency', {
     reply_markup: new InlineKeyboard()
       .text('🇺🇸 USD', 'cur:USD')
@@ -107,40 +119,9 @@ bot.callbackQuery('link', async ctx => {
       .row()
       .text('🏠 Menu', 'menu'),
   });
-});
-
-bot.callbackQuery(/^cur:(USD|EUR)$/, async ctx => {
-  await ctx.answerCallbackQuery();
-  const currency = ctx.match[1];
-  pending.set(ctx.chat.id, { step: 'amount', currency });
-  await askAmount(ctx, currency);
-});
-
-bot.callbackQuery(/^amt:(\d+)$/, async ctx => {
-  await ctx.answerCallbackQuery();
-  const p = pending.get(ctx.chat.id);
-  if (!p || p.step !== 'amount') return showMenu(ctx);
-  await createOrder(ctx, Number(ctx.match[1]), p.currency);
-});
-
-bot.callbackQuery('amt:other', async ctx => {
-  await ctx.answerCallbackQuery();
-  const p = pending.get(ctx.chat.id);
-  if (!p || p.step !== 'amount') return showMenu(ctx);
-  await ctx.reply('✏️ Type the amount (5 to 10000):', { reply_markup: cancelKb() });
-});
-
-async function askAmount(ctx, currency) {
-  const kb = new InlineKeyboard();
-  AMOUNT_PRESETS.forEach((a, i) => {
-    kb.text(`${a} ${currency}`, `amt:${a}`);
-    if (i === 1) kb.row();
-  });
-  kb.row().text('✏️ Other amount', 'amt:other').row().text('🏠 Menu', 'menu');
-  await ctx.reply(`💰 How much? (${currency})`, { reply_markup: kb });
 }
 
-// ---------- Typed messages (wallet address or custom amount) ----------
+// ---------- Typed messages (wallet address or amount) ----------
 
 bot.on('message:text', async ctx => {
   const text = ctx.message.text.trim();
@@ -158,10 +139,11 @@ bot.on('message:text', async ctx => {
     db.wallets[ctx.chat.id] = text;
     save();
     pending.delete(ctx.chat.id);
-    return ctx.reply(
-      `✅ Wallet saved\n\n${text}\n\nPlease double-check it. Payouts go here.`,
-      { reply_markup: mainMenu() }
-    );
+    await ctx.reply(`✅ Wallet saved\n\n${text}\n\nPlease double-check it. Payouts go here.`);
+    if (p.next === 'link') return askCurrency(ctx);
+    return ctx.reply('⚙️ Settings', {
+      reply_markup: new InlineKeyboard().text('🏠 Menu', 'menu'),
+    });
   }
 
   if (p.step === 'amount') {
@@ -182,11 +164,7 @@ async function createOrder(ctx, amount, currency) {
   const wallet = db.wallets[chatId];
   pending.delete(chatId);
 
-  if (!wallet) {
-    return ctx.reply('⚠️ Set your payout wallet first.', {
-      reply_markup: new InlineKeyboard().text('💼 Set wallet', 'wallet'),
-    });
-  }
+  if (!wallet) return showMenu(ctx);
 
   const body = {
     amount: amount.toFixed(2),
@@ -206,14 +184,14 @@ async function createOrder(ctx, amount, currency) {
   } catch (err) {
     console.error('CAYO request failed', err);
     return ctx.reply('⚠️ Could not reach the payment service. Try again in a moment.', {
-      reply_markup: backToMenu(),
+      reply_markup: mainMenu(),
     });
   }
 
   if (!res.ok) {
     console.error('CAYO order failed', res.status, data);
     return ctx.reply('⚠️ Could not create the link right now. Try again later.', {
-      reply_markup: backToMenu(),
+      reply_markup: mainMenu(),
     });
   }
 
