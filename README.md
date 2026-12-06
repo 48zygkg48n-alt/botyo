@@ -1,6 +1,6 @@
 # CAYO Telegram Bot
 
-A Telegram bot that creates CAYO payment orders and forwards each order's webhook updates to the chat that created it.
+A Telegram bot that creates CAYO payment orders and forwards each order's webhook updates to the chat that created it. Each user sets their own Solana payout address, so payouts go to whoever created the order.
 
 ## Setup
 
@@ -8,7 +8,7 @@ A Telegram bot that creates CAYO payment orders and forwards each order's webhoo
 2. Point a domain (e.g. `bot.yourdomain.com`) at your VPS with an A record.
 3. Install Node 22+ and Caddy on the VPS.
 4. Clone this repo and run `npm install`.
-5. Copy `.env.example` to `.env` and fill in the values. Run `chmod 600 .env`.
+5. Copy `.env.example` to `.env` and fill in `BOT_TOKEN` and `PUBLIC_URL`. Run `chmod 600 .env`.
 6. Caddy config:
    ```
    bot.yourdomain.com {
@@ -47,11 +47,12 @@ sudo journalctl -u cayo-bot -f
 ## Commands
 
 - `/start` shows the guide.
-- `/pay <amount> <USD|EUR> [card|sol]` creates an order. Amount is 5 to 10000.
+- `/wallet <address>` saves the user's Solana payout address. `/wallet` alone shows the saved one.
+- `/pay <amount> <USD|EUR> [card|sol]` creates an order. Amount is 5 to 10000. The user must set a wallet first.
 
 ## Notes
 
-- `orders.json` stores webhook secrets. Keep it private; it is ignored by git.
+- `orders.json` stores webhook secrets and users' payout addresses. Keep it private; it is ignored by git.
 - Unpaid orders are removed after 72 hours by the built-in cleanup.
 - The CAYO API allows 30 orders per hour per IP. Ask @cayoadm on Telegram for more.
 - Test with `test@cayo.pw` at card checkout. It fires a test event without charging a card.

@@ -3,18 +3,23 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Bot } from 'grammy';
 
-const { BOT_TOKEN, SOL_WALLET, PUBLIC_URL, PORT = 3000 } = process.env;
-if (!BOT_TOKEN || !SOL_WALLET || !PUBLIC_URL) {
-  console.error('Missing BOT_TOKEN, SOL_WALLET or PUBLIC_URL in .env');
+const { BOT_TOKEN, PUBLIC_URL, PORT = 3000 } = process.env;
+if (!BOT_TOKEN || !PUBLIC_URL) {
+  console.error('Missing BOT_TOKEN or PUBLIC_URL in .env');
   process.exit(1);
 }
 
 const DB = './orders.json';
 const HOUR = 60 * 60 * 1000;
 const EXPIRY = 72 * HOUR; // CAYO orders expire after 72 hours
+const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/; // base58
 
-const load = () =>
-  fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB, 'utf8')) : { orders: {}, seen: [] };
+const load = () => {
+  if (!fs.existsSync(DB)) return { orders: {}, seen: [], wallets: {} };
+  const data = JSON.parse(fs.readFileSync(DB, 'utf8'));
+  data.wallets ??= {};
+  return data;
+};
 let db = load();
 const save = () => fs.writeFileSync(DB, JSON.stringify(db, null, 2), { mode: 0o600 });
 
@@ -27,14 +32,19 @@ bot.command('start', ctx =>
     [
       'Welcome to the CAYO payment bot.',
       '',
-      'CAYO lets you pay in USD or EUR by card, and the merchant receives Solana.',
+      'Take card payments in USD or EUR and receive the money in Solana (SOL).',
       '',
-      'How it works:',
-      '1. Create a payment with /pay',
-      '2. Open the checkout link and pay',
-      '3. You get a message here when the payment is confirmed and when the payout is sent',
+      'Setup (once):',
+      '1. Set your payout address: /wallet <your Solana address>',
+      '',
+      'For each sale:',
+      '2. Create a payment: /pay <amount> <USD|EUR> [card|sol]',
+      '3. Send the checkout link to your customer',
+      '4. You get updates here when the payment is confirmed and when the payout is sent',
       '',
       'Commands:',
+      '/wallet <address>  save or change your payout address',
+      '/wallet            show your saved address',
       '/pay <amount> <USD|EUR> [card|sol]',
       '   Examples: /pay 25 USD   or   /pay 10 EUR card',
       '   Amount: 5 to 10000. Leave out the method to let the customer choose at checkout.',
@@ -46,7 +56,32 @@ bot.command('start', ctx =>
   )
 );
 
-bot.command('help', ctx => ctx.reply('Use /start to see the full guide, or /pay <amount> <USD|EUR> [card|sol] to create a payment.'));
+bot.command('help', ctx =>
+  ctx.reply('Use /start for the full guide. Set your payout address with /wallet <address>, then create payments with /pay <amount> <USD|EUR> [card|sol].')
+);
+
+bot.command('wallet', ctx => {
+  const address = ctx.match?.trim();
+
+  if (!address) {
+    const saved = db.wallets[ctx.chat.id];
+    return ctx.reply(
+      saved
+        ? `Your payout address:\n${saved}\n\nTo change it, send /wallet <new address>.`
+        : 'No payout address set yet.\nSend /wallet <your Solana address> to set it.'
+    );
+  }
+
+  if (!SOLANA_ADDRESS.test(address)) {
+    return ctx.reply('That does not look like a Solana address. Check it and try again.');
+  }
+
+  db.wallets[ctx.chat.id] = address;
+  save();
+  return ctx.reply(
+    `Payout address saved:\n${address}\n\nPlease check it is correct. Payouts for your orders go to this address.`
+  );
+});
 
 bot.command('pay', async ctx => {
   const [, amountRaw, currencyRaw = 'USD', method] = ctx.message.text.trim().split(/\s+/);
@@ -60,10 +95,15 @@ bot.command('pay', async ctx => {
     return ctx.reply('Payment method must be "card" or "sol", or leave it out.');
   }
 
+  const wallet = db.wallets[ctx.chat.id];
+  if (!wallet) {
+    return ctx.reply('Set your payout address first:\n/wallet <your Solana address>');
+  }
+
   const body = {
     amount: amount.toFixed(2),
     currency,
-    sol_wallet: SOL_WALLET,
+    sol_wallet: wallet,
     webhook: `${PUBLIC_URL}/cayo-webhook`,
   };
   if (method) body.payment_method = method;
