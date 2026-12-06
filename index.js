@@ -33,6 +33,20 @@ const pending = new Map();
 
 const bot = new Bot(BOT_TOKEN);
 
+// Shows a screen. When triggered by a button, edits that message in place
+// instead of posting a new one. Falls back to a new message if editing fails.
+async function screen(ctx, text, reply_markup) {
+  if (ctx.callbackQuery) {
+    try {
+      return await ctx.editMessageText(text, { reply_markup });
+    } catch (err) {
+      const msg = String(err.description ?? err.message ?? '');
+      if (msg.includes('message is not modified')) return;
+    }
+  }
+  return ctx.reply(text, { reply_markup });
+}
+
 // ---------- Menus ----------
 
 const INTRO = [
@@ -54,7 +68,7 @@ const mainMenu = () =>
 
 const cancelKb = () => new InlineKeyboard().text('✖️ Cancel', 'cancel');
 
-const showMenu = ctx => ctx.reply(INTRO, { reply_markup: mainMenu() });
+const showMenu = ctx => screen(ctx, INTRO, mainMenu());
 
 bot.command('start', showMenu);
 bot.command('menu', showMenu);
@@ -77,30 +91,27 @@ bot.callbackQuery('settings', async ctx => {
   await ctx.answerCallbackQuery();
   pending.delete(ctx.chat.id);
   const current = db.wallets[ctx.chat.id];
-  await ctx.reply(
+  await screen(
+    ctx,
     ['⚙️ Settings', '', `💼 Payout wallet:\n${current ?? 'not set'}`].join('\n'),
-    {
-      reply_markup: new InlineKeyboard()
-        .text('✏️ Change wallet', 'wallet')
-        .row()
-        .text('🏠 Menu', 'menu'),
-    }
+    new InlineKeyboard()
+      .text('✏️ Change wallet', 'wallet')
+      .row()
+      .text('🏠 Menu', 'menu')
   );
 });
 
 bot.callbackQuery('wallet', async ctx => {
   await ctx.answerCallbackQuery();
   pending.set(ctx.chat.id, { step: 'wallet', next: 'menu' });
-  await ctx.reply('💼 Send your new Solana wallet address:', { reply_markup: cancelKb() });
+  await screen(ctx, '💼 Send your new Solana wallet address:', cancelKb());
 });
 
 bot.callbackQuery('link', async ctx => {
   await ctx.answerCallbackQuery();
   if (!db.wallets[ctx.chat.id]) {
     pending.set(ctx.chat.id, { step: 'wallet', next: 'link' });
-    return ctx.reply('💼 Send your Solana wallet address first. Payouts go there:', {
-      reply_markup: cancelKb(),
-    });
+    return screen(ctx, '💼 Send your Solana wallet address first. Payouts go there:', cancelKb());
   }
   await askCurrency(ctx);
 });
@@ -109,17 +120,19 @@ bot.callbackQuery(/^cur:(USD|EUR)$/, async ctx => {
   await ctx.answerCallbackQuery();
   const currency = ctx.match[1];
   pending.set(ctx.chat.id, { step: 'amount', currency });
-  await ctx.reply(`💰 Type the amount in ${currency} (5 to 10000):`, { reply_markup: cancelKb() });
+  await screen(ctx, `💰 Type the amount in ${currency} (5 to 10000):`, cancelKb());
 });
 
 async function askCurrency(ctx) {
-  await ctx.reply('💱 Choose a currency', {
-    reply_markup: new InlineKeyboard()
+  await screen(
+    ctx,
+    '💱 Choose a currency',
+    new InlineKeyboard()
       .text('🇺🇸 USD', 'cur:USD')
       .text('🇪🇺 EUR', 'cur:EUR')
       .row()
-      .text('🏠 Menu', 'menu'),
-  });
+      .text('🏠 Menu', 'menu')
+  );
 }
 
 // ---------- Typed messages (wallet address or amount) ----------
